@@ -12,5 +12,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Modules that release together open one PR, so they do not use up the limit of open PRs.
+    groups:
+      aws:
+        patterns: ["github.com/aws/*"]
+      franz-go:
+        patterns: ["github.com/twmb/franz-go*"]
     commit-message:
       prefix: build(deps)
