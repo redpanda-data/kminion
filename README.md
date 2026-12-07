@@ -96,6 +96,15 @@ and starts KMinion on port 8080 which is exposed to your host machine:
 docker compose up
 ```
 
+## Contributing
+
+**We do not accept pull requests from outside the Redpanda team.** Pull requests from external contributors will be closed without review.
+
+To contribute, open a [GitHub issue](https://github.com/redpanda-data/kminion/issues). Maintainers review new issues, and once we approve one, we dispatch AI coding agents to implement it. For us, a well-written issue is worth as much as a pull request. A good issue includes:
+
+- **For a bug:** the KMinion version, how you deploy it (Docker, binary, Helm), your Kafka or Redpanda version, your configuration (with secrets removed), the steps to reproduce it, what you expected, and what happened. Add logs if you have them.
+- **For a feature request:** the problem you want to solve and why it matters to you, before the solution you have in mind.
+
 ## Chat with us
 
 We use Slack to communicate. If you are looking for more interactive discussions or support, you are invited to join
