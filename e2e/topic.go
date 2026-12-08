@@ -35,6 +35,8 @@ func (s *Service) validateManagementTopic(ctx context.Context) error {
 	switch {
 	case typedErr == nil:
 		topicExists = true
+		// Check the ID here too, because an error further down returns before updatePartitionCount.
+		s.noteTopicID(meta.Topics[0].TopicID)
 	case errors.Is(typedErr, kerr.UnknownTopicOrPartition):
 		// UnknownTopicOrPartition (Error code 3) means that the topic does not exist.
 		// When the topic doesn't exist, continue to create it further down in the code.
@@ -170,6 +172,7 @@ func (s *Service) updatePartitionCount(ctx context.Context) error {
 
 			typedErr := kerr.TypedErrorForCode(meta.Topics[0].ErrorCode)
 			if typedErr == nil {
+				s.noteTopicID(meta.Topics[0].TopicID)
 				partitionCount := len(meta.Topics[0].Partitions)
 				s.partitionCount.Store(int64(partitionCount))
 				s.logger.Debug("updatePartitionCount: successfully updated partition count", zap.Int("partition_count", partitionCount))
@@ -185,6 +188,26 @@ func (s *Service) updatePartitionCount(ctx context.Context) error {
 			// the operation resolves the issue.
 		}
 	}
+}
+
+// noteTopicID keeps the ID of the e2e topic. A new ID means that the topic was
+// deleted and created again. The client does not use the new topic: it fails
+// produce and fetch requests with UNKNOWN_TOPIC_ID. Thus we purge the topic
+// from the client and add it back, so that the client uses the new topic.
+// See https://pkg.go.dev/github.com/twmb/franz-go/pkg/kgo#Client.PurgeTopicsFromClient.
+func (s *Service) noteTopicID(id [16]byte) {
+	// Brokers before Kafka 2.8 do not send topic IDs.
+	if id == [16]byte{} {
+		return
+	}
+	if s.topicID != [16]byte{} && s.topicID != id {
+		topic := s.config.TopicManagement.Name
+		s.logger.Warn("the e2e topic has a new topic ID, so it was deleted and created again; purging the topic from the client and adding it back",
+			zap.String("topic", topic))
+		s.client.PurgeTopicsFromClient(topic)
+		s.client.AddConsumeTopics(topic)
+	}
+	s.topicID = id
 }
 
 func (s *Service) executeCreatePartitions(ctx context.Context, req *kmsg.CreatePartitionsRequest) error {

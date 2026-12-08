@@ -1,0 +1,117 @@
+package e2e
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kfake"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/redpanda-data/kminion/v2/kafka"
+)
+
+// TestEndToEndRecoversAfterTopicRecreation deletes the e2e topic while the
+// service runs and creates it again, with a new topic ID. The client refuses a
+// topic with a new ID, so the service must purge the topic from the client and
+// add it back. The test checks that the service then receives its own
+// messages again.
+//
+// The reconciliation interval stays at its default of 10 minutes, so the
+// ticker does not fire during the test. The recovery must come from the failed
+// produce requests.
+func TestEndToEndRecoversAfterTopicRecreation(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		topicManagementOn bool
+	}{
+		{name: "topic management enabled", topicManagementOn: true},
+		{name: "topic management disabled", topicManagementOn: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster, err := kfake.NewCluster(kfake.NumBrokers(1))
+			require.NoError(t, err)
+			t.Cleanup(cluster.Close)
+
+			// The service goroutines can log after the test ends, and zaptest
+			// panics in that case. Thus keep the logs in memory and print them
+			// on failure.
+			core, logs := observer.New(zap.InfoLevel)
+			logger := zap.New(core)
+			t.Cleanup(func() {
+				if t.Failed() {
+					for _, e := range logs.All() {
+						t.Logf("%s %s: %s %v", e.Level, e.LoggerName, e.Message, e.ContextMap())
+					}
+				}
+			})
+
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+
+			admCl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...))
+			require.NoError(t, err)
+			t.Cleanup(admCl.Close)
+			adm := kadm.NewClient(admCl)
+
+			var kafkaCfg kafka.Config
+			kafkaCfg.SetDefaults()
+			kafkaCfg.Brokers = cluster.ListenAddrs()
+
+			var cfg Config
+			cfg.SetDefaults()
+			cfg.Enabled = true
+			cfg.TopicManagement.Enabled = tc.topicManagementOn
+			topic := cfg.TopicManagement.Name
+
+			// Without topic management, the service needs a topic that exists.
+			if !tc.topicManagementOn {
+				_, err := adm.CreateTopic(ctx, 1, 1, nil, topic)
+				require.NoError(t, err)
+			}
+
+			reg := prometheus.NewRegistry()
+			svc, err := NewService(ctx, cfg, logger, kafka.NewService(kafkaCfg, logger), reg)
+			require.NoError(t, err)
+			t.Cleanup(svc.client.Close)
+			require.NoError(t, svc.Start(ctx))
+
+			received := func() float64 {
+				mfs, err := reg.Gather()
+				require.NoError(t, err)
+				var sum float64
+				for _, mf := range mfs {
+					if mf.GetName() != "end_to_end_messages_received_total" {
+						continue
+					}
+					for _, m := range mf.GetMetric() {
+						sum += m.GetCounter().GetValue()
+					}
+				}
+				return sum
+			}
+
+			require.Eventually(t, func() bool { return received() >= 1 }, 30*time.Second, 50*time.Millisecond,
+				"the service received no e2e messages before the topic deletion")
+
+			_, err = adm.DeleteTopic(ctx, topic)
+			require.NoError(t, err)
+			_, err = adm.CreateTopic(ctx, 1, 1, nil, topic)
+			require.NoError(t, err)
+
+			// The service produces a message every 100ms (ProbeInterval). Wait
+			// for several new messages, so that one late message from the old
+			// topic cannot pass the test.
+			countAfterRecreate := received()
+			require.Eventually(t, func() bool { return received() >= countAfterRecreate+5 }, 30*time.Second, 50*time.Millisecond,
+				"the service received no e2e messages after the topic was created again")
+			require.Equal(t, 1, logs.FilterMessageSnippet("has a new topic ID").Len(),
+				"the service must purge the topic exactly once")
+		})
+	}
+}
