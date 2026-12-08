@@ -126,8 +126,8 @@ func TestEndToEndRecoversAfterTopicRecreation(t *testing.T) {
 			// that the service sees does not change. Send one metadata response
 			// with the old topic ID, and check that the service purges the topic
 			// again and recovers.
-			purges := func() int { return logs.FilterMessageSnippet("purging the topic from the client").Len() }
-			require.Equal(t, 1, purges())
+			unchangedIDPurges := func() int { return logs.FilterMessageSnippet("but its topic ID did not change").Len() }
+			require.Equal(t, 0, unchangedIDPurges())
 			injected := make(chan struct{})
 			cluster.ControlKey(int16(kmsg.Metadata), func(req kmsg.Request) (kmsg.Response, error, bool) {
 				mr := req.(*kmsg.MetadataRequest)
@@ -149,11 +149,35 @@ func TestEndToEndRecoversAfterTopicRecreation(t *testing.T) {
 				t.Fatal("no metadata request for the e2e topic, so the stale metadata response was not sent")
 			}
 
-			require.Eventually(t, func() bool { return purges() >= 2 }, 30*time.Second, 50*time.Millisecond,
+			require.Eventually(t, func() bool { return unchangedIDPurges() >= 1 }, 30*time.Second, 50*time.Millisecond,
 				"the service did not purge the topic again after the stale metadata response")
 			countAfterSecondPurge := received()
 			require.Eventually(t, func() bool { return received() >= countAfterSecondPurge+5 }, 30*time.Second, 50*time.Millisecond,
 				"the service received no e2e messages after the stale metadata response")
+			require.Equal(t, 1, unchangedIDPurges(), "the service must purge the topic for the unchanged ID exactly once")
+			require.Equal(t, 1, logs.FilterMessageSnippet("has a new topic ID").Len(),
+				"the stale metadata response must not count as a new topic ID")
+		})
+	}
+}
+
+func TestFailsAfterPurgeCooldown(t *testing.T) {
+	purge := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name        string
+		lastFailure time.Time
+		lastPurge   time.Time
+		want        bool
+	}{
+		{name: "no purge yet", lastFailure: purge, lastPurge: time.Time{}, want: true},
+		{name: "failure before the purge", lastFailure: purge.Add(-time.Second), lastPurge: purge, want: false},
+		{name: "failure just after the purge", lastFailure: purge.Add(time.Second), lastPurge: purge, want: false},
+		{name: "failure just before the cooldown ends", lastFailure: purge.Add(topicPurgeCooldown - time.Nanosecond), lastPurge: purge, want: false},
+		{name: "failure when the cooldown ends", lastFailure: purge.Add(topicPurgeCooldown), lastPurge: purge, want: true},
+		{name: "failure after the cooldown", lastFailure: purge.Add(2 * topicPurgeCooldown), lastPurge: purge, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, failsAfterPurgeCooldown(tc.lastFailure, tc.lastPurge))
 		})
 	}
 }

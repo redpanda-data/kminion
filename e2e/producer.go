@@ -50,6 +50,7 @@ func (s *Service) produceMessage(ctx context.Context, partition int) {
 			// The topic can have a new ID, because it was deleted and created again. Ask the
 			// reconciliation goroutine to check the ID. Do not block if a check is already queued.
 			if errors.Is(err, kerr.UnknownTopicID) {
+				s.lastUnknownTopicIDFailure.Store(time.Now().UnixNano())
 				select {
 				case s.topicCheckCh <- struct{}{}:
 				default:

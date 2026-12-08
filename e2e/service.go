@@ -33,6 +33,8 @@ type Service struct {
 	topicID        [16]byte        // ID of our test topic in the last metadata response; only Start and then the reconciliation goroutine read and write it
 	topicCheckCh   chan struct{}   // asks the reconciliation goroutine to check the topic ID now, because a produce failed with UNKNOWN_TOPIC_ID
 	lastTopicPurge time.Time       // time of the last purge of our test topic from the client; same owner as topicID
+	// Unix time in nanoseconds of the last produce that failed with UNKNOWN_TOPIC_ID; produce callbacks write it
+	lastUnknownTopicIDFailure atomic.Int64
 
 	// Metrics
 	messagesProducedInFlight *prometheus.GaugeVec
