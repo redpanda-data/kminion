@@ -27,6 +27,11 @@ func (s *Service) startConsumeMessages(ctx context.Context, initializedCh chan<-
 			close(initializedCh)
 		}
 
+		// PollFetches returns at once after a shutdown, so stop here instead of looping without end.
+		if ctx.Err() != nil || fetches.IsClientClosed() {
+			return
+		}
+
 		// Log all errors and continue afterwards as we might get errors and still have some fetch results
 		errors := fetches.Errors()
 		for _, err := range errors {
