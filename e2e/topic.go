@@ -190,6 +190,12 @@ func (s *Service) updatePartitionCount(ctx context.Context) error {
 	}
 }
 
+// topicPurgeCooldown is the shortest time between a purge of the e2e topic and
+// a purge for UNKNOWN_TOPIC_ID failures with an unchanged topic ID. Records that
+// were produced before a purge can still fail with UNKNOWN_TOPIC_ID just after
+// it. They must not cause a second purge.
+const topicPurgeCooldown = 5 * time.Second
+
 // noteTopicID keeps the ID of the e2e topic. A new ID means that the topic was
 // deleted and created again. The client does not use the new topic: it fails
 // produce and fetch requests with UNKNOWN_TOPIC_ID. Thus we purge the topic
@@ -201,13 +207,36 @@ func (s *Service) noteTopicID(id [16]byte) {
 		return
 	}
 	if s.topicID != [16]byte{} && s.topicID != id {
-		topic := s.config.TopicManagement.Name
-		s.logger.Warn("the e2e topic has a new topic ID, so it was deleted and created again; purging the topic from the client and adding it back",
-			zap.String("topic", topic))
-		s.client.PurgeTopicsFromClient(topic)
-		s.client.AddConsumeTopics(topic)
+		s.purgeTopic("the e2e topic has a new topic ID, so it was deleted and created again; purging the topic from the client and adding it back")
 	}
 	s.topicID = id
+}
+
+// checkTopicAfterUnknownTopicID runs after a produce failed with
+// UNKNOWN_TOPIC_ID. If the topic has a new ID, updatePartitionCount purges the
+// topic. The client can also hold a wrong topic ID while the ID that we see is
+// unchanged: a broker with stale metadata can send the old ID after a purge,
+// and the client then refuses the topic again. Thus we also purge the topic if
+// the ID is unchanged and the last purge is older than topicPurgeCooldown.
+func (s *Service) checkTopicAfterUnknownTopicID(ctx context.Context) error {
+	lastPurge := s.lastTopicPurge
+	if err := s.updatePartitionCount(ctx); err != nil {
+		return err
+	}
+	if s.lastTopicPurge != lastPurge || time.Since(s.lastTopicPurge) < topicPurgeCooldown {
+		return nil
+	}
+	s.purgeTopic("produce requests to the e2e topic fail with UNKNOWN_TOPIC_ID, but its topic ID did not change; " +
+		"the client can hold an old topic ID from stale metadata, so purging the topic from the client and adding it back")
+	return nil
+}
+
+func (s *Service) purgeTopic(reason string) {
+	topic := s.config.TopicManagement.Name
+	s.logger.Warn(reason, zap.String("topic", topic))
+	s.client.PurgeTopicsFromClient(topic)
+	s.client.AddConsumeTopics(topic)
+	s.lastTopicPurge = time.Now()
 }
 
 func (s *Service) executeCreatePartitions(ctx context.Context, req *kmsg.CreatePartitionsRequest) error {

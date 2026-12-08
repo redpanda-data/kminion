@@ -32,6 +32,7 @@ type Service struct {
 	partitionCount atomic.Int64    // number of partitions of our test topic, used to send messages to all partitions
 	topicID        [16]byte        // ID of our test topic in the last metadata response; only Start and then the reconciliation goroutine read and write it
 	topicCheckCh   chan struct{}   // asks the reconciliation goroutine to check the topic ID now, because a produce failed with UNKNOWN_TOPIC_ID
+	lastTopicPurge time.Time       // time of the last purge of our test topic from the client; same owner as topicID
 
 	// Metrics
 	messagesProducedInFlight *prometheus.GaugeVec
@@ -244,9 +245,7 @@ func (s *Service) startReconciliation(ctx context.Context) {
 				s.logger.Error("failed to validate end-to-end topic", zap.Error(err))
 			}
 		case <-s.topicCheckCh:
-			// A produce failed with UNKNOWN_TOPIC_ID. If the topic has a new ID,
-			// updatePartitionCount purges the topic from the client and adds it back.
-			if err := s.updatePartitionCount(ctx); err != nil {
+			if err := s.checkTopicAfterUnknownTopicID(ctx); err != nil {
 				s.logger.Error("failed to check the topic ID of the end-to-end topic", zap.Error(err))
 			}
 		}
