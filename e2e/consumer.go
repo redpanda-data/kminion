@@ -29,6 +29,10 @@ func (s *Service) startConsumeMessages(ctx context.Context, initializedCh chan<-
 
 		// PollFetches returns at once after a shutdown, so stop here instead of looping without end.
 		if ctx.Err() != nil || fetches.IsClientClosed() {
+			s.logger.Info("stopping to consume end-to-end topic",
+				zap.String("topic_name", s.config.TopicManagement.Name),
+				zap.Bool("client_closed", fetches.IsClientClosed()),
+				zap.Error(context.Cause(ctx)))
 			return
 		}
 
