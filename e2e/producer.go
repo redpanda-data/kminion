@@ -3,10 +3,12 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.uber.org/zap"
 )
@@ -45,6 +47,15 @@ func (s *Service) produceMessage(ctx context.Context, partition int) {
 		s.lostMessages.WithLabelValues(pID).Add(0)
 
 		if err != nil {
+			// The topic can have a new ID, because it was deleted and created again. Ask the
+			// reconciliation goroutine to check the ID. Do not block if a check is already queued.
+			if errors.Is(err, kerr.UnknownTopicID) {
+				s.lastUnknownTopicIDFailure.Store(time.Now().UnixNano())
+				select {
+				case s.topicCheckCh <- struct{}{}:
+				default:
+				}
+			}
 			s.messagesProducedFailed.WithLabelValues(pID).Inc()
 			_ = s.messageTracker.removeFromTracker(msg.MessageID)
 

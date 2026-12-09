@@ -35,6 +35,8 @@ func (s *Service) validateManagementTopic(ctx context.Context) error {
 	switch {
 	case typedErr == nil:
 		topicExists = true
+		// Check the ID here too, because an error further down returns before updatePartitionCount.
+		s.noteTopicID(meta.Topics[0].TopicID)
 	case errors.Is(typedErr, kerr.UnknownTopicOrPartition):
 		// UnknownTopicOrPartition (Error code 3) means that the topic does not exist.
 		// When the topic doesn't exist, continue to create it further down in the code.
@@ -170,6 +172,7 @@ func (s *Service) updatePartitionCount(ctx context.Context) error {
 
 			typedErr := kerr.TypedErrorForCode(meta.Topics[0].ErrorCode)
 			if typedErr == nil {
+				s.noteTopicID(meta.Topics[0].TopicID)
 				partitionCount := len(meta.Topics[0].Partitions)
 				s.partitionCount.Store(int64(partitionCount))
 				s.logger.Debug("updatePartitionCount: successfully updated partition count", zap.Int("partition_count", partitionCount))
@@ -185,6 +188,67 @@ func (s *Service) updatePartitionCount(ctx context.Context) error {
 			// the operation resolves the issue.
 		}
 	}
+}
+
+// topicPurgeCooldown is how long after a purge of the e2e topic an
+// UNKNOWN_TOPIC_ID failure does not cause a purge for an unchanged topic ID.
+// Records that were produced before a purge can still fail with
+// UNKNOWN_TOPIC_ID just after it. They must not cause a second purge.
+const topicPurgeCooldown = 5 * time.Second
+
+// noteTopicID keeps the ID of the e2e topic. A new ID means that the topic was
+// deleted and created again. The client does not use the new topic: it fails
+// produce and fetch requests with UNKNOWN_TOPIC_ID. Thus we purge the topic
+// from the client and add it back, so that the client uses the new topic.
+// See https://pkg.go.dev/github.com/twmb/franz-go/pkg/kgo#Client.PurgeTopicsFromClient.
+func (s *Service) noteTopicID(id [16]byte) {
+	// Brokers before Kafka 2.8 do not send topic IDs.
+	if id == [16]byte{} {
+		return
+	}
+	if s.topicID != [16]byte{} && s.topicID != id {
+		s.purgeTopic("the e2e topic has a new topic ID, so it was deleted and created again; purging the topic from the client and adding it back")
+	}
+	s.topicID = id
+}
+
+// checkTopicAfterUnknownTopicID runs after a produce failed with
+// UNKNOWN_TOPIC_ID. If the topic has a new ID, updatePartitionCount purges the
+// topic. The client can also hold a wrong topic ID while the ID that we see is
+// unchanged: a broker with stale metadata can send the old ID after a purge,
+// and the client then refuses the topic again. Thus we also purge the topic if
+// the ID is unchanged and a produce still fails after the cooldown.
+func (s *Service) checkTopicAfterUnknownTopicID(ctx context.Context) error {
+	lastPurge := s.lastTopicPurge
+	if err := s.updatePartitionCount(ctx); err != nil {
+		return err
+	}
+	if s.lastTopicPurge != lastPurge {
+		return nil // updatePartitionCount purged the topic, because it has a new ID
+	}
+	lastFailure := time.Unix(0, s.lastUnknownTopicIDFailure.Load())
+	if !failsAfterPurgeCooldown(lastFailure, s.lastTopicPurge) {
+		return nil
+	}
+	s.purgeTopic("produce requests to the e2e topic fail with UNKNOWN_TOPIC_ID, but its topic ID did not change; " +
+		"the client can hold an old topic ID from stale metadata, so purging the topic from the client and adding it back")
+	return nil
+}
+
+// failsAfterPurgeCooldown reports whether the last UNKNOWN_TOPIC_ID failure
+// came at least topicPurgeCooldown after the last purge. It compares the time
+// of the failure, not the time of the check: a check can take seconds, and a
+// topic that recovered has no new failures.
+func failsAfterPurgeCooldown(lastFailure, lastPurge time.Time) bool {
+	return lastPurge.IsZero() || lastFailure.Sub(lastPurge) >= topicPurgeCooldown
+}
+
+func (s *Service) purgeTopic(reason string) {
+	topic := s.config.TopicManagement.Name
+	s.logger.Warn(reason, zap.String("topic", topic))
+	s.client.PurgeTopicsFromClient(topic)
+	s.client.AddConsumeTopics(topic)
+	s.lastTopicPurge = time.Now()
 }
 
 func (s *Service) executeCreatePartitions(ctx context.Context, req *kmsg.CreatePartitionsRequest) error {

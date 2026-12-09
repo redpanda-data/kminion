@@ -30,6 +30,11 @@ type Service struct {
 	messageTracker *messageTracker // tracks successfully produced messages,
 	clientHooks    *clientHooks    // logs broker events, tracks the coordinator (i.e. which broker last responded to our offset commit)
 	partitionCount atomic.Int64    // number of partitions of our test topic, used to send messages to all partitions
+	topicID        [16]byte        // ID of our test topic in the last metadata response; only Start and then the reconciliation goroutine read and write it
+	topicCheckCh   chan struct{}   // asks the reconciliation goroutine to check the topic ID now, because a produce failed with UNKNOWN_TOPIC_ID
+	lastTopicPurge time.Time       // time of the last purge of our test topic from the client; same owner as topicID
+	// Unix time in nanoseconds of the last produce that failed with UNKNOWN_TOPIC_ID; produce callbacks write it
+	lastUnknownTopicIDFailure atomic.Int64
 
 	// Metrics
 	messagesProducedInFlight *prometheus.GaugeVec
@@ -95,6 +100,8 @@ func NewService(ctx context.Context, cfg Config, logger *zap.Logger, kafkaSvc *k
 		minionID:    minionID,
 		groupId:     groupID,
 		clientHooks: hooks,
+
+		topicCheckCh: make(chan struct{}, 1),
 	}
 
 	svc.groupTracker = newGroupTracker(cfg, logger, client, groupID)
@@ -222,19 +229,26 @@ func (s *Service) sendInitMessage(ctx context.Context, client *kgo.Client, topic
 }
 
 func (s *Service) startReconciliation(ctx context.Context) {
-	if !s.config.TopicManagement.Enabled {
-		return
+	// Validate the topic only if topic management is enabled. A nil channel never receives.
+	var validateTopicTick <-chan time.Time
+	if s.config.TopicManagement.Enabled {
+		validateTopicTicker := time.NewTicker(s.config.TopicManagement.ReconciliationInterval)
+		defer validateTopicTicker.Stop()
+		validateTopicTick = validateTopicTicker.C
 	}
 
-	validateTopicTicker := time.NewTicker(s.config.TopicManagement.ReconciliationInterval)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-validateTopicTicker.C:
+		case <-validateTopicTick:
 			err := s.validateManagementTopic(ctx)
 			if err != nil {
 				s.logger.Error("failed to validate end-to-end topic", zap.Error(err))
+			}
+		case <-s.topicCheckCh:
+			if err := s.checkTopicAfterUnknownTopicID(ctx); err != nil {
+				s.logger.Error("failed to check the topic ID of the end-to-end topic", zap.Error(err))
 			}
 		}
 	}
