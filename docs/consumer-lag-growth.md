@@ -35,10 +35,11 @@ clamp_min(deriv(kminion_kafka_consumer_group_topic_partition_lag[5m]), 0)
 )
 ```
 
-The 10 partitions with the fastest lag growth in each group:
+The 10 partitions with the fastest lag growth in each group. `without` keeps the labels of the scrape target, so that
+the query does not mix the results of two KMinion instances or two clusters:
 
 ```promql
-topk by (group_id) (10, deriv(kminion_kafka_consumer_group_topic_partition_lag[5m]))
+topk without (topic_name, partition_id) (10, deriv(kminion_kafka_consumer_group_topic_partition_lag[5m]))
 ```
 
 ## Recording rules and alert
