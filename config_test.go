@@ -108,3 +108,39 @@ func TestIsServiceLinkEnvVar(t *testing.T) {
 		})
 	}
 }
+
+// Env var keys are lowercase, while YAML keys are camelCase. An env var must also override a camelCase key that the
+// YAML file sets. See https://github.com/redpanda-data/kminion/issues/179
+func TestNewConfig_EnvVarOverridesCamelCaseYAMLKey(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	yamlConfig := `kafka:
+  brokers: ["a:9092"]
+  clientId: "from-yaml"
+minion:
+  consumerGroups:
+    granularity: partition
+    allowedGroups: ["from-yaml"]
+  endToEnd:
+    enabled: false
+    topicManagement:
+      replicationFactor: 3
+`
+	require.NoError(t, os.WriteFile(configPath, []byte(yamlConfig), 0o600))
+	t.Setenv("CONFIG_FILEPATH", configPath)
+	t.Setenv("KAFKA_CLIENTID", "from-env")
+	t.Setenv("MINION_CONSUMERGROUPS_GRANULARITY", "topic")
+	t.Setenv("MINION_ENDTOEND_ENABLED", "true")
+
+	cfg, err := newConfig(zap.NewNop())
+	require.NoError(t, err)
+
+	// Set by env vars
+	require.Equal(t, "from-env", cfg.Kafka.ClientID)
+	require.Equal(t, "topic", cfg.Minion.ConsumerGroups.Granularity)
+	require.True(t, cfg.Minion.EndToEnd.Enabled)
+
+	// Set only in the YAML file
+	require.Equal(t, []string{"a:9092"}, cfg.Kafka.Brokers)
+	require.Equal(t, []string{"from-yaml"}, cfg.Minion.ConsumerGroups.AllowedGroupIDs)
+	require.Equal(t, 3, cfg.Minion.EndToEnd.TopicManagement.ReplicationFactor)
+}

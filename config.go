@@ -87,6 +87,11 @@ func newConfig(logger *zap.Logger) (Config, error) {
 		return Config{}, err
 	}
 
+	// Load the env vars into a separate koanf instance and decode them over the config from the YAML file. Env var
+	// keys are lowercase (minion.consumergroups), but YAML keys are camelCase (minion.consumerGroups). In one koanf
+	// instance both keys exist next to each other, and the decoder takes the exact match from the YAML file. Thus the
+	// env var would have no effect. See https://github.com/redpanda-data/kminion/issues/179
+	k = koanf.New(".")
 	err = k.Load(env.ProviderWithValue("", ".", func(s string, v string) (string, interface{}) {
 		if isServiceLinkEnvVar(s, v) {
 			// An empty key makes koanf skip the env var.
