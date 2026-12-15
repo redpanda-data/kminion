@@ -138,7 +138,7 @@ its lag, use:
 
 ```promql
 kminion_kafka_consumer_group_topic_partition_lag
-  * on (group_id, topic_name, partition_id) group_left (member_id, client_id, client_host)
+  * ignoring (member_id, client_id, client_host) group_left (member_id, client_id, client_host)
 kminion_kafka_consumer_group_topic_partition_assignment
 ```
 
