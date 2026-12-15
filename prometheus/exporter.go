@@ -47,6 +47,7 @@ type Exporter struct {
 	consumerGroupMembersEmpty            *prometheus.Desc
 	consumerGroupTopicMembers            *prometheus.Desc
 	consumerGroupAssignedTopicPartitions *prometheus.Desc
+	consumerGroupPartitionAssignment     *prometheus.Desc
 	consumerGroupTopicOffsetSum          *prometheus.Desc
 	consumerGroupTopicPartitionLag       *prometheus.Desc
 	consumerGroupTopicLag                *prometheus.Desc
@@ -180,6 +181,13 @@ func (e *Exporter) InitializeMetrics() {
 		prometheus.BuildFQName(e.cfg.Namespace, "kafka", "consumer_group_topic_assigned_partitions"),
 		"It will report the number of partitions assigned in the consumer group for a given topic",
 		[]string{"group_id", "topic_name"},
+		nil,
+	)
+	// Group Partition Assignment
+	e.consumerGroupPartitionAssignment = prometheus.NewDesc(
+		prometheus.BuildFQName(e.cfg.Namespace, "kafka", "consumer_group_topic_partition_assignment"),
+		"It will report 1 for each partition and the consumer group member that is assigned to it",
+		[]string{"group_id", "topic_name", "partition_id", "member_id", "client_id", "client_host"},
 		nil,
 	)
 	// Topic / Partition Offset Sum (useful for calculating the consumed messages / sec on a topic)

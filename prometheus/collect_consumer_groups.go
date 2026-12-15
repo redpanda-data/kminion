@@ -108,6 +108,9 @@ func (e *Exporter) collectConsumerGroups(ctx context.Context, ch chan<- promethe
 					topicConsumers[topic.Topic]++
 					topicPartitionsAssigned[topic.Topic] += len(topic.Partitions)
 				}
+				if e.minionSvc.Cfg.ConsumerGroups.ExportPartitionAssignments {
+					e.collectPartitionAssignments(ch, group.Group, member, kassignment)
+				}
 			}
 
 			if failedAssignmentsDecode > 0 {
@@ -150,6 +153,41 @@ func (e *Exporter) collectConsumerGroups(ctx context.Context, ch chan<- promethe
 		}
 	}
 	return isOk
+}
+
+// collectPartitionAssignments reports each partition that is assigned to the member. The group leader chooses the
+// assignment bytes freely. A duplicate partition would fail the whole scrape, so each partition is reported only once.
+func (e *Exporter) collectPartitionAssignments(ch chan<- prometheus.Metric, groupID string, member kmsg.DescribeGroupsResponseGroupMember, assignment *kmsg.ConsumerMemberAssignment) {
+	// Invalid UTF-8 label values panic in MustNewConstMetric.
+	memberID := strings.ToValidUTF8(member.MemberID, "�")
+	clientID := strings.ToValidUTF8(member.ClientID, "�")
+	clientHost := strings.ToValidUTF8(member.ClientHost, "�")
+
+	type topicPartition struct {
+		topic     string
+		partition int32
+	}
+	seen := make(map[topicPartition]struct{})
+	for _, topic := range assignment.Topics {
+		for _, partition := range topic.Partitions {
+			key := topicPartition{topic: topic.Topic, partition: partition}
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = struct{}{}
+			ch <- prometheus.MustNewConstMetric(
+				e.consumerGroupPartitionAssignment,
+				prometheus.GaugeValue,
+				1,
+				groupID,
+				topic.Topic,
+				strconv.Itoa(int(partition)),
+				memberID,
+				clientID,
+				clientHost,
+			)
+		}
+	}
 }
 
 func decodeMemberAssignments(protocolType string, member kmsg.DescribeGroupsResponseGroupMember) (*kmsg.ConsumerMemberAssignment, error) {

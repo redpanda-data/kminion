@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
@@ -30,4 +31,48 @@ func TestDecodeMemberAssignments_InvalidUTF8TopicName(t *testing.T) {
 	require.NotPanics(t, func() {
 		prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, 1, "group", topicName)
 	})
+}
+
+func TestCollectPartitionAssignments(t *testing.T) {
+	e := &Exporter{
+		consumerGroupPartitionAssignment: prometheus.NewDesc("test_assignment", "test",
+			[]string{"group_id", "topic_name", "partition_id", "member_id", "client_id", "client_host"}, nil),
+	}
+
+	assignment := kmsg.NewConsumerMemberAssignment()
+	topic := kmsg.NewConsumerMemberAssignmentTopic()
+	topic.Topic = "orders"
+	topic.Partitions = []int32{0, 1, 1}
+	// The same topic again, with a duplicate partition
+	topic2 := kmsg.NewConsumerMemberAssignmentTopic()
+	topic2.Topic = "orders"
+	topic2.Partitions = []int32{0, 2}
+	assignment.Topics = append(assignment.Topics, topic, topic2)
+
+	member := kmsg.NewDescribeGroupsResponseGroupMember()
+	member.MemberID = "member-\xff"
+	member.ClientID = "client-1"
+	member.ClientHost = "/10.0.0.1"
+
+	ch := make(chan prometheus.Metric, 10)
+	require.NotPanics(t, func() {
+		e.collectPartitionAssignments(ch, "group", member, &assignment)
+	})
+	close(ch)
+
+	var partitions []string
+	for m := range ch {
+		var out dto.Metric
+		require.NoError(t, m.Write(&out))
+		labels := make(map[string]string)
+		for _, l := range out.GetLabel() {
+			labels[l.GetName()] = l.GetValue()
+		}
+		require.True(t, utf8.ValidString(labels["member_id"]))
+		require.Equal(t, "client-1", labels["client_id"])
+		require.Equal(t, "/10.0.0.1", labels["client_host"])
+		require.Equal(t, float64(1), out.GetGauge().GetValue())
+		partitions = append(partitions, labels["partition_id"])
+	}
+	require.ElementsMatch(t, []string{"0", "1", "2"}, partitions)
 }

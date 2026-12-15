@@ -109,6 +109,10 @@ kminion_kafka_consumer_group_topic_members{group_id="bigquery-sink",topic_name="
 # TYPE kminion_kafka_consumer_group_topic_assigned_partitions gauge
 kminion_kafka_consumer_group_topic_assigned_partitions{group_id="bigquery-sink",topic_name="shop-activity"} 32
 
+# HELP kminion_kafka_consumer_group_topic_partition_assignment It will report 1 for each partition and the consumer group member that is assigned to it
+# TYPE kminion_kafka_consumer_group_topic_partition_assignment gauge
+kminion_kafka_consumer_group_topic_partition_assignment{client_host="/10.0.4.17",client_id="bigquery-sink-1",group_id="bigquery-sink",member_id="bigquery-sink-1-6f1c2a9e-3b7d-4c55-9a0e-2d8f1b6e4c13",partition_id="10",topic_name="shop-activity"} 1
+
 # HELP kminion_kafka_consumer_group_topic_offset_sum The sum of all committed group offsets across all partitions in a topic
 # TYPE kminion_kafka_consumer_group_topic_offset_sum gauge
 kminion_kafka_consumer_group_topic_offset_sum{group_id="bigquery-sink",topic_name="shop-activity"} 4.259513e+06
@@ -124,6 +128,16 @@ kminion_kafka_consumer_group_topic_lag{group_id="bigquery-sink",topic_name="shop
 # HELP kminion_kafka_consumer_group_offset_commits_total The number of offsets committed by a group
 # TYPE kminion_kafka_consumer_group_offset_commits_total counter
 kminion_kafka_consumer_group_offset_commits_total{group_id="bigquery-sink"} 1098
+```
+
+`kminion_kafka_consumer_group_topic_partition_assignment` is exported only if you set
+`minion.consumerGroups.exportPartitionAssignments` to `true`. Member IDs change on each rebalance, so this metric can
+create many short-lived series. To show the member of each partition next to its lag, use:
+
+```promql
+kminion_kafka_consumer_group_topic_partition_lag
+  * on (group_id, topic_name, partition_id) group_left (member_id, client_id, client_host)
+kminion_kafka_consumer_group_topic_partition_assignment
 ```
 
 ### End-to-End Metrics
