@@ -7,6 +7,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
@@ -46,8 +47,18 @@ func TestCollectPartitionAssignments(t *testing.T) {
 	// The same topic again, with a duplicate partition
 	topic2 := kmsg.NewConsumerMemberAssignmentTopic()
 	topic2.Topic = "orders"
-	topic2.Partitions = []int32{0, 2}
-	assignment.Topics = append(assignment.Topics, topic, topic2)
+	topic2.Partitions = []int32{0, 2, 9}
+	// A topic and a partition (9) that do not exist in the cluster
+	unknown := kmsg.NewConsumerMemberAssignmentTopic()
+	unknown.Topic = "does-not-exist"
+	unknown.Partitions = []int32{0}
+	assignment.Topics = append(assignment.Topics, topic, topic2, unknown)
+
+	knownPartitions := kadm.ListedOffsets{"orders": {
+		0: {Topic: "orders", Partition: 0},
+		1: {Topic: "orders", Partition: 1},
+		2: {Topic: "orders", Partition: 2},
+	}}
 
 	member := kmsg.NewDescribeGroupsResponseGroupMember()
 	member.MemberID = "member-\xff"
@@ -56,7 +67,7 @@ func TestCollectPartitionAssignments(t *testing.T) {
 
 	ch := make(chan prometheus.Metric, 10)
 	require.NotPanics(t, func() {
-		e.collectPartitionAssignments(ch, "group", member, &assignment)
+		e.collectPartitionAssignments(ch, "group", member, &assignment, knownPartitions)
 	})
 	close(ch)
 

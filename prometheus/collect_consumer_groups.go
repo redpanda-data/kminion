@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kmsg"
 	"go.uber.org/zap"
@@ -24,6 +25,20 @@ func (e *Exporter) collectConsumerGroups(ctx context.Context, ch chan<- promethe
 	}
 
 	isOk := true
+
+	// The group leader chooses the assignment bytes freely. Only partitions that exist in the cluster are exported,
+	// so that the leader cannot create any number of metric series.
+	exportAssignments := e.minionSvc.Cfg.ConsumerGroups.ExportPartitionAssignments
+	var knownPartitions kadm.ListedOffsets
+	if exportAssignments {
+		knownPartitions, err = e.minionSvc.ListEndOffsetsCached(ctx)
+		if err != nil {
+			e.logger.Error("failed to list partitions for the consumer group partition assignments", zap.Error(err))
+			isOk = false
+			exportAssignments = false
+		}
+	}
+
 	for _, grp := range groups {
 		if grp.Groups == nil {
 			// The group coordinator failed to respond, the error has already been logged.
@@ -108,8 +123,8 @@ func (e *Exporter) collectConsumerGroups(ctx context.Context, ch chan<- promethe
 					topicConsumers[topic.Topic]++
 					topicPartitionsAssigned[topic.Topic] += len(topic.Partitions)
 				}
-				if e.minionSvc.Cfg.ConsumerGroups.ExportPartitionAssignments {
-					e.collectPartitionAssignments(ch, group.Group, member, kassignment)
+				if exportAssignments {
+					e.collectPartitionAssignments(ch, group.Group, member, kassignment, knownPartitions)
 				}
 			}
 
@@ -156,8 +171,9 @@ func (e *Exporter) collectConsumerGroups(ctx context.Context, ch chan<- promethe
 }
 
 // collectPartitionAssignments reports each partition that is assigned to the member. The group leader chooses the
-// assignment bytes freely. A duplicate partition would fail the whole scrape, so each partition is reported only once.
-func (e *Exporter) collectPartitionAssignments(ch chan<- prometheus.Metric, groupID string, member kmsg.DescribeGroupsResponseGroupMember, assignment *kmsg.ConsumerMemberAssignment) {
+// assignment bytes freely. Thus only partitions in knownPartitions are reported. A duplicate partition would fail the
+// whole scrape, so each partition is reported only once.
+func (e *Exporter) collectPartitionAssignments(ch chan<- prometheus.Metric, groupID string, member kmsg.DescribeGroupsResponseGroupMember, assignment *kmsg.ConsumerMemberAssignment, knownPartitions kadm.ListedOffsets) {
 	// Invalid UTF-8 label values panic in MustNewConstMetric.
 	memberID := strings.ToValidUTF8(member.MemberID, "�")
 	clientID := strings.ToValidUTF8(member.ClientID, "�")
@@ -170,6 +186,9 @@ func (e *Exporter) collectPartitionAssignments(ch chan<- prometheus.Metric, grou
 	seen := make(map[topicPartition]struct{})
 	for _, topic := range assignment.Topics {
 		for _, partition := range topic.Partitions {
+			if _, exists := knownPartitions.Lookup(topic.Topic, partition); !exists {
+				continue
+			}
 			key := topicPartition{topic: topic.Topic, partition: partition}
 			if _, exists := seen[key]; exists {
 				continue

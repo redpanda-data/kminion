@@ -132,7 +132,9 @@ kminion_kafka_consumer_group_offset_commits_total{group_id="bigquery-sink"} 1098
 
 `kminion_kafka_consumer_group_topic_partition_assignment` is exported only if you set
 `minion.consumerGroups.exportPartitionAssignments` to `true`. Member IDs change on each rebalance, so this metric can
-create many short-lived series. To show the member of each partition next to its lag, use:
+create many short-lived series. Only partitions that exist in the cluster are exported. The metric shows the host
+address of each consumer, so restrict access to the `/metrics` endpoint. To show the member of each partition next to
+its lag, use:
 
 ```promql
 kminion_kafka_consumer_group_topic_partition_lag
