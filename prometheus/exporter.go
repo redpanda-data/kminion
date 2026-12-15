@@ -49,6 +49,7 @@ type Exporter struct {
 	consumerGroupAssignedTopicPartitions *prometheus.Desc
 	consumerGroupPartitionAssignment     *prometheus.Desc
 	consumerGroupTopicOffsetSum          *prometheus.Desc
+	consumerGroupTopicPartitionOffset    *prometheus.Desc
 	consumerGroupTopicPartitionLag       *prometheus.Desc
 	consumerGroupTopicLag                *prometheus.Desc
 	offsetCommits                        *prometheus.Desc
@@ -195,6 +196,13 @@ func (e *Exporter) InitializeMetrics() {
 		prometheus.BuildFQName(e.cfg.Namespace, "kafka", "consumer_group_topic_offset_sum"),
 		"The sum of all committed group offsets across all partitions in a topic",
 		[]string{"group_id", "topic_name"},
+		nil,
+	)
+	// Partition committed offset
+	e.consumerGroupTopicPartitionOffset = prometheus.NewDesc(
+		prometheus.BuildFQName(e.cfg.Namespace, "kafka", "consumer_group_topic_partition_offset"),
+		"The committed offset of a consumer group for a partition",
+		[]string{"group_id", "topic_name", "partition_id"},
 		nil,
 	)
 	// Partition Lag

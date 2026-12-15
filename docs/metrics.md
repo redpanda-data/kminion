@@ -117,6 +117,10 @@ kminion_kafka_consumer_group_topic_partition_assignment_info{client_host="/10.0.
 # TYPE kminion_kafka_consumer_group_topic_offset_sum gauge
 kminion_kafka_consumer_group_topic_offset_sum{group_id="bigquery-sink",topic_name="shop-activity"} 4.259513e+06
 
+# HELP kminion_kafka_consumer_group_topic_partition_offset The committed offset of a consumer group for a partition
+# TYPE kminion_kafka_consumer_group_topic_partition_offset gauge
+kminion_kafka_consumer_group_topic_partition_offset{group_id="bigquery-sink",partition_id="10",topic_name="shop-activity"} 132918
+
 # HELP kminion_kafka_consumer_group_topic_partition_lag The number of messages a consumer group is lagging behind the latest offset of a partition
 # TYPE kminion_kafka_consumer_group_topic_partition_lag gauge
 kminion_kafka_consumer_group_topic_partition_lag{group_id="bigquery-sink",partition_id="10",topic_name="shop-activity"} 147481
