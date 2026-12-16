@@ -1,7 +1,7 @@
 services:
 
   redpanda:
-    image: docker.redpanda.com/redpandadata/redpanda:v26.2.6
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
     container_name: redpanda
     command:
       - redpanda start
