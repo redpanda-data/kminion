@@ -185,7 +185,7 @@ func (e *Exporter) InitializeMetrics() {
 	)
 	// Group Partition Assignment
 	e.consumerGroupPartitionAssignment = prometheus.NewDesc(
-		prometheus.BuildFQName(e.cfg.Namespace, "kafka", "consumer_group_topic_partition_assignment"),
+		prometheus.BuildFQName(e.cfg.Namespace, "kafka", "consumer_group_topic_partition_assignment_info"),
 		"It will report 1 for each partition and the consumer group member that is assigned to it",
 		[]string{"group_id", "topic_name", "partition_id", "member_id", "client_id", "client_host"},
 		nil,
