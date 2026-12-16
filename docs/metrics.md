@@ -146,6 +146,9 @@ kminion_kafka_consumer_group_topic_partition_lag
 kminion_kafka_consumer_group_topic_partition_assignment_info
 ```
 
+`kminion_kafka_consumer_group_topic_partition_offset` is exported only if you set
+`minion.consumerGroups.exportPartitionOffsets` to `true`. It requires the consumer group granularity `partition`.
+
 ### End-to-End Metrics
 
 ```

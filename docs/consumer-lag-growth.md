@@ -9,6 +9,8 @@ KMinion exports the raw values. Prometheus calculates the rates.
 
 - Set `minion.consumerGroups.granularity` to `partition` (default).
 - Set `minion.topics.granularity` to `partition` (default). Only the "End/s" query needs it.
+- Set `minion.consumerGroups.exportPartitionOffsets` to `true`. Only the "Commit/s" query needs it. The
+  option is off by default, because it adds one metric series for each partition lag series.
 - Use a range window that holds 4 or more scrapes. The examples use `[5m]`, which works for a scrape
   interval of up to 75 seconds.
 
@@ -20,6 +22,15 @@ KMinion exports the raw values. Prometheus calculates the rates.
 | Lag growth (Δlag/s) | offsets/s | `deriv(kminion_kafka_consumer_group_topic_partition_lag[5m])` |
 | End/s | offsets/s | `deriv(kminion_kafka_topic_partition_high_water_mark[5m])` |
 | Commit/s | offsets/s | `deriv(kminion_kafka_consumer_group_topic_partition_offset[5m])` |
+
+If `exportPartitionOffsets` is off, calculate Commit/s from the high water mark and the lag. This query
+needs `minion.topics.granularity` set to `partition`:
+
+```promql
+deriv(kminion_kafka_topic_partition_high_water_mark[5m])
+  - ignoring(group_id) group_right()
+deriv(kminion_kafka_consumer_group_topic_partition_lag[5m])
+```
 
 The share is the part of the group's lag growth that comes from one partition. Partitions with a lag that
 goes down count as 0. If no partition of the group has a lag that goes up, the query returns no value for

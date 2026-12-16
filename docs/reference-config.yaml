@@ -125,6 +125,9 @@ minion:
     # so this can create many short-lived metric series. The metric shows the host address of each consumer, so restrict
     # access to the /metrics endpoint. Requires granularity "partition".
     exportPartitionAssignments: false
+    # ExportPartitionOffsets exports kminion_kafka_consumer_group_topic_partition_offset, the committed offset of each
+    # partition. This adds one metric series for each partition lag series. Requires granularity "partition".
+    exportPartitionOffsets: false
     # AllowedGroups are regex strings of group ids that shall be exported
     # You can specify allowed groups by providing literals like "my-consumergroup-name" or by providing regex expressions
     # like "/internal-.*/".

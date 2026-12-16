@@ -29,6 +29,10 @@ type ConsumerGroupConfig struct {
 	// rebalance, so this can create many short-lived metric series. Requires the "partition" granularity.
 	ExportPartitionAssignments bool `koanf:"exportPartitionAssignments"`
 
+	// ExportPartitionOffsets exports the committed offset of each consumer group partition. This adds one metric
+	// series for each partition lag series. Requires the "partition" granularity.
+	ExportPartitionOffsets bool `koanf:"exportPartitionOffsets"`
+
 	// AllowedGroups are regex strings of group ids that shall be exported
 	AllowedGroupIDs []string `koanf:"allowedGroups"`
 
@@ -65,6 +69,11 @@ func (c *ConsumerGroupConfig) Validate() error {
 
 	if c.ExportPartitionAssignments && c.Granularity != ConsumerGroupGranularityPartition {
 		return fmt.Errorf("exportPartitionAssignments requires the consumer group granularity '%v'",
+			ConsumerGroupGranularityPartition)
+	}
+
+	if c.ExportPartitionOffsets && c.Granularity != ConsumerGroupGranularityPartition {
+		return fmt.Errorf("exportPartitionOffsets requires the consumer group granularity '%v'",
 			ConsumerGroupGranularityPartition)
 	}
 
