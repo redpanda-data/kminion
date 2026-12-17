@@ -25,6 +25,10 @@ type ConsumerGroupConfig struct {
 	// and only topic lags will be exported.
 	Granularity string `koanf:"granularity"`
 
+	// ExportPartitionAssignments exports which group member is assigned to each partition. Member IDs change on each
+	// rebalance, so this can create many short-lived metric series. Requires the "partition" granularity.
+	ExportPartitionAssignments bool `koanf:"exportPartitionAssignments"`
+
 	// AllowedGroups are regex strings of group ids that shall be exported
 	AllowedGroupIDs []string `koanf:"allowedGroups"`
 
@@ -56,6 +60,11 @@ func (c *ConsumerGroupConfig) Validate() error {
 		return fmt.Errorf("invalid consumer group granularity '%v' specified. Valid modes are '%v' or '%v'",
 			c.Granularity,
 			ConsumerGroupGranularityTopic,
+			ConsumerGroupGranularityPartition)
+	}
+
+	if c.ExportPartitionAssignments && c.Granularity != ConsumerGroupGranularityPartition {
+		return fmt.Errorf("exportPartitionAssignments requires the consumer group granularity '%v'",
 			ConsumerGroupGranularityPartition)
 	}
 

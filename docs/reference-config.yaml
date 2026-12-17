@@ -120,6 +120,11 @@ minion:
     # you aren't interested in per partition lags you could choose "topic" where all partition lags will be summed
     # and only topic lags will be exported.
     granularity: partition
+    # ExportPartitionAssignments exports kminion_kafka_consumer_group_topic_partition_assignment_info. It shows which group
+    # member (member id, client id and client host) is assigned to each partition. Member ids change on each rebalance,
+    # so this can create many short-lived metric series. The metric shows the host address of each consumer, so restrict
+    # access to the /metrics endpoint. Requires granularity "partition".
+    exportPartitionAssignments: false
     # AllowedGroups are regex strings of group ids that shall be exported
     # You can specify allowed groups by providing literals like "my-consumergroup-name" or by providing regex expressions
     # like "/internal-.*/".
