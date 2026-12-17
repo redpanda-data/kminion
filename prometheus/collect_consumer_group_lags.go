@@ -87,17 +87,7 @@ func (e *Exporter) collectConsumerGroupLagsOffsetTopic(_ context.Context, ch cha
 				// Offset commit count for this consumer group
 				offsetCommits += partition.CommitCount
 
-				if e.minionSvc.Cfg.ConsumerGroups.Granularity == minion.ConsumerGroupGranularityTopic {
-					continue
-				}
-				ch <- prometheus.MustNewConstMetric(
-					e.consumerGroupTopicPartitionLag,
-					prometheus.GaugeValue,
-					lag,
-					groupName,
-					topicName,
-					strconv.Itoa(int(partitionID)),
-				)
+				e.collectPartitionLag(ch, groupName, topicName, partitionID, partition.Value.Offset, lag)
 			}
 			ch <- prometheus.MustNewConstMetric(
 				e.consumerGroupTopicLag,
@@ -188,17 +178,7 @@ func (e *Exporter) collectConsumerGroupLagsAdminAPI(ctx context.Context, ch chan
 				topicLag += lag
 				topicOffsetSum += float64(partition.Offset)
 
-				if e.minionSvc.Cfg.ConsumerGroups.Granularity == minion.ConsumerGroupGranularityTopic {
-					continue
-				}
-				ch <- prometheus.MustNewConstMetric(
-					e.consumerGroupTopicPartitionLag,
-					prometheus.GaugeValue,
-					lag,
-					groupName,
-					topic.Topic,
-					strconv.Itoa(int(partition.Partition)),
-				)
+				e.collectPartitionLag(ch, groupName, topic.Topic, partition.Partition, partition.Offset, lag)
 			}
 
 			ch <- prometheus.MustNewConstMetric(
@@ -267,4 +247,32 @@ func (e *Exporter) waterMarksByTopic(lowMarks kadm.ListedOffsets, highMarks kadm
 	}
 
 	return waterMarks
+}
+
+// collectPartitionLag exports the lag of one consumer group partition and, if enabled, its committed offset. With the
+// "topic" granularity it exports nothing.
+func (e *Exporter) collectPartitionLag(ch chan<- prometheus.Metric, groupName, topicName string, partitionID int32, offset int64, lag float64) {
+	cfg := e.minionSvc.Cfg.ConsumerGroups
+	if cfg.Granularity == minion.ConsumerGroupGranularityTopic {
+		return
+	}
+	partition := strconv.Itoa(int(partitionID))
+	if cfg.ExportPartitionOffsets {
+		ch <- prometheus.MustNewConstMetric(
+			e.consumerGroupTopicPartitionOffset,
+			prometheus.GaugeValue,
+			float64(offset),
+			groupName,
+			topicName,
+			partition,
+		)
+	}
+	ch <- prometheus.MustNewConstMetric(
+		e.consumerGroupTopicPartitionLag,
+		prometheus.GaugeValue,
+		lag,
+		groupName,
+		topicName,
+		partition,
+	)
 }
