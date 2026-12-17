@@ -1,0 +1,42 @@
+---
+name: prepare-release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, for example v2.8.0. Leave it empty to get the version from the unreleased entries.'
+        required: false
+        type: string
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  # Moves the unreleased entries of CHANGELOG.md to a new version section and opens a pull request. After the
+  # merge, tag the merge commit with the version. See "Changelog" in README.md.
+  prepare-release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Move the unreleased entries to a version section
+        id: release
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "version=$(.github/scripts/prepare-release.sh "$VERSION")" >> "$GITHUB_OUTPUT"
+      - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          branch="release/$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "docs: add the $VERSION release to the changelog"
+          git push origin "$branch"
+          gh pr create --base master --head "$branch" --title "docs: add the $VERSION release to the changelog" \
+            --body "Moves the unreleased entries of CHANGELOG.md to $VERSION. Before the merge, add the Dependabot updates since the last release, if there are any. After the merge, tag the merge commit with $VERSION." \
+            || echo "::warning::GitHub Actions cannot open the pull request. Open it from the $branch branch."
