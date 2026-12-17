@@ -76,7 +76,8 @@ func newConfig(logger *zap.Logger) (Config, error) {
 		FlatPaths: false,
 		DecoderConfig: &mapstructure.DecoderConfig{
 			DecodeHook: mapstructure.ComposeDecodeHookFunc(
-				mapstructure.StringToTimeDurationHookFunc()),
+				mapstructure.StringToTimeDurationHookFunc(),
+				mapstructure.StringToSliceHookFunc(",")),
 			Metadata:         nil,
 			Result:           &cfg,
 			WeaklyTypedInput: true,
@@ -87,6 +88,11 @@ func newConfig(logger *zap.Logger) (Config, error) {
 		return Config{}, err
 	}
 
+	// Load the env vars into a separate koanf instance and decode them over the config from the YAML file. Env var
+	// keys are lowercase (minion.consumergroups), but YAML keys are camelCase (minion.consumerGroups). In one koanf
+	// instance both keys exist next to each other, and the decoder takes the exact match from the YAML file. Thus the
+	// env var would have no effect. See https://github.com/redpanda-data/kminion/issues/179
+	k = koanf.New(".")
 	err = k.Load(env.ProviderWithValue("", ".", func(s string, v string) (string, interface{}) {
 		if isServiceLinkEnvVar(s, v) {
 			// An empty key makes koanf skip the env var.
@@ -100,7 +106,19 @@ func newConfig(logger *zap.Logger) (Config, error) {
 		return Config{}, err
 	}
 
-	err = k.Unmarshal("", &cfg)
+	// ZeroFields makes a list from an env var replace the list from the YAML file. Without it, the decoder writes
+	// the env list over the start of the YAML list and keeps the rest of the YAML list.
+	err = k.UnmarshalWithConf("", &cfg, koanf.UnmarshalConf{
+		DecoderConfig: &mapstructure.DecoderConfig{
+			DecodeHook: mapstructure.ComposeDecodeHookFunc(
+				mapstructure.StringToTimeDurationHookFunc(),
+				mapstructure.StringToSliceHookFunc(","),
+				mapstructure.TextUnmarshallerHookFunc()),
+			Result:           &cfg,
+			WeaklyTypedInput: true,
+			ZeroFields:       true,
+		},
+	})
 	if err != nil {
 		return Config{}, err
 	}
