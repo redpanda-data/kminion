@@ -144,3 +144,36 @@ minion:
 	require.Equal(t, []string{"from-yaml"}, cfg.Minion.ConsumerGroups.AllowedGroupIDs)
 	require.Equal(t, 3, cfg.Minion.EndToEnd.TopicManagement.ReplicationFactor)
 }
+
+// A comma-separated string in the YAML file must still decode into a list.
+func TestNewConfig_YAMLCommaSeparatedList(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	yamlConfig := `kafka:
+  brokers: a:9092,b:9092
+`
+	require.NoError(t, os.WriteFile(configPath, []byte(yamlConfig), 0o600))
+	t.Setenv("CONFIG_FILEPATH", configPath)
+
+	cfg, err := newConfig(zap.NewNop())
+	require.NoError(t, err)
+	require.Equal(t, []string{"a:9092", "b:9092"}, cfg.Kafka.Brokers)
+}
+
+// A list from an env var must replace the list from the YAML file, also when the env list is shorter.
+func TestNewConfig_EnvListReplacesYAMLList(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	yamlConfig := `kafka:
+  brokers: ["a:9092"]
+minion:
+  topics:
+    ignoredTopics: ["/^_.*/", "/^__redpanda.*/", "audit"]
+`
+	require.NoError(t, os.WriteFile(configPath, []byte(yamlConfig), 0o600))
+	t.Setenv("CONFIG_FILEPATH", configPath)
+	t.Setenv("MINION_TOPICS_IGNOREDTOPICS", "audit")
+
+	cfg, err := newConfig(zap.NewNop())
+	require.NoError(t, err)
+	require.Equal(t, []string{"audit"}, cfg.Minion.Topics.IgnoredTopics)
+	require.Equal(t, []string{"a:9092"}, cfg.Kafka.Brokers)
+}
