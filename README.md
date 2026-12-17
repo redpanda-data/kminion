@@ -97,6 +97,34 @@ and starts KMinion on port 8080 which is exposed to your host machine:
 docker compose up
 ```
 
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) lists the changes of each release.
+
+Each pull request adds one entry under `## Unreleased`, in the section of its kind: `Added`, `Changed`,
+`Deprecated`, `Removed`, `Fixed` or `Security`. Add the section if it does not exist. For example:
+
+```markdown
+## Unreleased
+
+### Fixed
+- Env vars override camelCase keys from the YAML file ([#404](https://github.com/redpanda-data/kminion/pull/404))
+```
+
+Write the entry for KMinion users. If a change modifies behavior that users can see, say what changes for them.
+A CI check fails a pull request that does not change `CHANGELOG.md`. For a pull request that users do not see (CI,
+the local test setup, docs for maintainers), add the `skip-changelog` label. Dependabot pull requests are skipped.
+
+To cut a release:
+
+1. Run the [prepare-release](.github/workflows/prepare-release.yml) workflow from the Actions tab. Leave the version
+   empty to get it from the entry kinds: `Removed` gives a major release, `Added`, `Changed` or `Deprecated` give a
+   minor release, and other kinds give a patch release.
+2. The workflow opens a pull request that moves the unreleased entries to a new version section. Add the Dependabot
+   updates since the last release to it, if there are any, and merge it.
+3. Tag the merge commit with the version. The release workflow uses the version section of `CHANGELOG.md` as the
+   GitHub release notes and fails if the section does not exist.
+
 ## External Contributions
 
 Submit external source code contributions as [GitHub issues](https://github.com/redpanda-data/kminion/issues). Each issue must define:

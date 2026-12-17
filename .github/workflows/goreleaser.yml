@@ -15,11 +15,22 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: 'go.mod'
+      # The release notes come from the section of the tag in CHANGELOG.md. See "Changelog" in README.md.
+      - name: Get the release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v heading="## [$TAG](" 'index($0, heading) == 1 { found = 1; next } /^## / { if (found) exit } found' \
+            CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
+            echo "::error::CHANGELOG.md has no section for $TAG. Run the prepare-release workflow before you tag the release."
+            exit 1
+          fi
       - uses: goreleaser/goreleaser-action@v7
         if: startsWith(github.ref, 'refs/tags/')
         with:
           version: latest
-          args: release --clean
+          args: release --clean --release-notes ${{ runner.temp }}/release-notes.md
           workdir: .
         env:
           CGO_ENABLED: 0
