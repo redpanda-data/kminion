@@ -10,11 +10,10 @@ release:
     ```sh
     docker pull redpandadata/kminion:{{ .Tag }}
     ```
+# The release notes come from the section of the tag in CHANGELOG.md, which the goreleaser
+# workflow passes with --release-notes. See "Changelog" in README.md.
 changelog:
-  disable: false
-  # github-native lists the merged pull requests and credits their authors, also when
-  # the commit email is not linked to a GitHub account. It does not support filters.
-  use: github-native
+  disable: true
 builds:
   - id: kminion
     binary: kminion
