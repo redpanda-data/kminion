@@ -118,7 +118,10 @@ func TestNewKgoConfig_AWSMSKIAMDefaultCredentialChain(t *testing.T) {
 type stsStub struct {
 	mu       sync.Mutex
 	requests []url.Values
-	expires  time.Time
+	// expires is the expiration of the first credentials. Later calls use refreshedExpires, if it is set:
+	// the AWS SDK rejects a refresh that returns credentials that are already expired.
+	expires          time.Time
+	refreshedExpires time.Time
 }
 
 func (s *stsStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +133,10 @@ func (s *stsStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, r.PostForm)
 	call := len(s.requests)
+	expires := s.expires
+	if call > 1 && !s.refreshedExpires.IsZero() {
+		expires = s.refreshedExpires
+	}
 	s.mu.Unlock()
 
 	w.Header().Set("Content-Type", "text/xml")
@@ -147,7 +154,7 @@ func (s *stsStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
     </AssumedRoleUser>
   </AssumeRoleResult>
   <ResponseMetadata><RequestId>%d</RequestId></ResponseMetadata>
-</AssumeRoleResponse>`, call, call, s.expires.UTC().Format(time.RFC3339), call)
+</AssumeRoleResponse>`, call, call, expires.UTC().Format(time.RFC3339), call)
 }
 
 func (s *stsStub) calls() []url.Values {
@@ -194,7 +201,7 @@ func TestNewKgoConfig_AWSMSKIAMAssumeRole(t *testing.T) {
 }
 
 func TestNewKgoConfig_AWSMSKIAMAssumeRoleRefreshesExpiredCredentials(t *testing.T) {
-	stub := &stsStub{expires: time.Now().Add(-time.Minute)}
+	stub := &stsStub{expires: time.Now().Add(-time.Minute), refreshedExpires: time.Now().Add(time.Hour)}
 	mechanism := awsMSKIAMMechanism(t, assumeRoleConfig(t, stub))
 
 	first := authenticate(t, mechanism)
