@@ -1,0 +1,27 @@
+---
+name: changelog
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+permissions:
+  contents: read
+jobs:
+  # Each pull request must add an entry under "## Unreleased" in CHANGELOG.md. Pull requests that users do not
+  # see (CI, docs for maintainers, the local test setup) can use the "skip-changelog" label. Dependabot pull
+  # requests are skipped: the release pull request lists the dependency updates.
+  changelog-entry:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Check for a changelog entry
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA"...HEAD -- CHANGELOG.md; then
+            echo "::error::Add an entry under '## Unreleased' in CHANGELOG.md, or add the 'skip-changelog' label. See \"Changelog\" in README.md."
+            exit 1
+          fi
