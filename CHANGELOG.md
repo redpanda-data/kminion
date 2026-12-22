@@ -9,6 +9,9 @@ All notable changes to KMinion are in this file. The format is based on
 ### Added
 - CHANGELOG.md lists the changes of each release, and the GitHub release notes come from it ([#406](https://github.com/redpanda-data/kminion/pull/406))
 
+### Changed
+- Bump the AWS SDK to v1.50.0, which changes how the AWS_MSK_IAM mechanism refreshes credentials for an assumed role ([#407](https://github.com/redpanda-data/kminion/pull/407))
+
 ## [v2.7.0](https://github.com/redpanda-data/kminion/releases/tag/v2.7.0) - 2026-12-17
 ### Changes
 - build(deps): bump go.uber.org/zap from 1.27.1 to 1.28.0 ([#399](https://github.com/redpanda-data/kminion/pull/399))
